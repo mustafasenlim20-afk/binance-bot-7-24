@@ -200,7 +200,7 @@ FEE_BUFFER_PCT = 0.12      # stop girise cekilirken eklenen komisyon payi (fiyat
 COOLDOWN_SECONDS = 2 * 3600   # bir coin kapaninca bu sure tekrar girilmez
 DAILY_LOSS_LIMIT_PCT = 25.0   # gun basi bakiyeye gore bu kadar zarar olursa gun sonuna kadar yeni islem yok
 LOSS_LOG_EVERY = 3600         # "limit doldu" uyarisi en fazla bu kadar sn'de bir loga yazilir
-MAX_TRADES_PER_DAY = 10   # 0 = sinirsiz. Gun UTC (TR 03:00'te sifirlanir) (v8: 0 -> 10)
+MAX_TRADES_PER_DAY = 0   # 0 = sinirsiz. Gun UTC (TR 03:00'te sifirlanir) (v8: 0 -> 10)
 MIN_STOP_PCT = 1.0   # stop mesafesi fiyatin %si olarak bundan darsa girme (v6: 1.5 -> 1.0)
 LONG_VOL_MIN = 1.3   # long icin en az hacim kati (v6: 2.0 -> 1.3)
 MIN_SPEED_PCT = 0.4   # son 15 dkda islem yonunde en az % hareket (v6: 1.0 -> 0.4)
