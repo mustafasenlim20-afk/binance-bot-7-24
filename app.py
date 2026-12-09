@@ -251,7 +251,7 @@ FEE_BUFFER_PCT = 0.12      # stop girise cekilirken eklenen komisyon payi (fiyat
 
 # --- v15: ZAMAN STOPU (surunen / yon bulamayan islemi erken kapat) ---
 TIME_STOP_ENABLED = True    # False: kapali. True: pozisyon TIME_STOP_MINUTES dk acik kaldi ve en iyi kari yetersizse market ile kapatilir
-TIME_STOP_MINUTES = 120     # kontrol suresi (dk) = 8 adet 15 dk mum
+TIME_STOP_MINUTES = 240     # kontrol suresi (dk) = 8 adet 15 dk mum
 TIME_STOP_MIN_R = 0.5       # bu surede en iyi kar en az bu kadar R (R = ilk stop mesafesi) olmadiysa kapat; bunu gecen islem gezen stopa kalir
 
 # --- v17: RADAR / GUNLUK YON / 5m YAPI / COIN COOLDOWN ---
