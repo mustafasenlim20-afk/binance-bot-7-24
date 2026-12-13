@@ -1,0 +1,173 @@
+# Babam Tek geriye donuk test. EMIR ACMAZ, API anahtari istemez.
+# Kullanim: python3 babam_test.py [gun] [coin_sayisi]
+import json, math, sys, time, urllib.request
+
+GUN = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+COIN = int(sys.argv[2]) if len(sys.argv) > 2 else 40
+KOMISYON = 0.0005   # tek yon
+KAYMA = 0.0002      # tek yon
+API = "https://fapi.binance.com/fapi/v1/"
+
+
+def cek(yol):
+    with urllib.request.urlopen(API + yol, timeout=20) as r:
+        veri = json.load(r)
+    time.sleep(1)  # calisan botun IP'si banlanmasin
+    return veri
+
+
+def coinler():
+    bilgi = cek("exchangeInfo")
+    perp = {s["symbol"] for s in bilgi["symbols"]
+            if s.get("contractType") == "PERPETUAL" and s.get("quoteAsset") == "USDT"
+            and s.get("status") == "TRADING"}
+    t = [(float(x["quoteVolume"]), x["symbol"]) for x in cek("ticker/24hr") if x["symbol"] in perp]
+    t = [x for x in t if 10e6 <= x[0] <= 1.5e9]
+    return [s for _, s in sorted(t, reverse=True)[:COIN]]
+
+
+def mumlar(sym):
+    son = int(time.time() * 1000)
+    bas = son - GUN * 86400000
+    out = []
+    while bas < son:
+        p = cek(f"klines?symbol={sym}&interval=15m&startTime={bas}&limit=1000")
+        if not p:
+            break
+        out += p
+        bas = p[-1][0] + 900000
+    # acik (kapanmamis) mumu at
+    return [[float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5])] for k in out if k[6] < son]
+
+
+def fisher_hesapla(m, n=10):
+    v = f = 0.0
+    out = []
+    for i in range(len(m)):
+        dilim = [(x[1] + x[2]) / 2 for x in m[max(0, i - n + 1):i + 1]]
+        hh, ll, orta = max(dilim), min(dilim), dilim[-1]
+        v = 0.66 * ((orta - ll) / max(hh - ll, 1e-12) - 0.5) + 0.67 * v
+        v = max(min(v, 0.999), -0.999)
+        f = 0.5 * math.log((1 + v) / (1 - v)) + 0.5 * f
+        out.append(f)
+    return out
+
+
+def uyumsuzluk(m, fis, sol=3, sag=2):
+    ayi, boga = [False] * len(m), [False] * len(m)
+    onceki_t = onceki_d = None
+    for i in range(sol + sag, len(m)):
+        p = i - sag
+        pencere = m[p - sol:i + 1]
+        if m[p][1] == max(x[1] for x in pencere):
+            if onceki_t and m[p][1] > onceki_t[0] and fis[p] < onceki_t[1]:
+                ayi[i] = True
+            onceki_t = (m[p][1], fis[p])
+        if m[p][2] == min(x[2] for x in pencere):
+            if onceki_d and m[p][2] < onceki_d[0] and fis[p] > onceki_d[1]:
+                boga[i] = True
+            onceki_d = (m[p][2], fis[p])
+    return ayi, boga
+
+
+def test(m, trend=False, sadece_mor=False):
+    ayi, boga = uyumsuzluk(m, fisher_hesapla(m))
+    ema = m[0][3]
+    son_ayi = son_boga = -999
+    s = l = None   # bekleyen sinyal: (high, low, bar)
+    poz = None     # (yon, giris, stop, hedef)
+    islemler = []
+    for i, (o, h, low, c, v) in enumerate(m):
+        ema += (c - ema) * 2 / 201
+        if ayi[i]:
+            son_ayi = i
+        if boga[i]:
+            son_boga = i
+        if poz:
+            yon, giris, stop, hedef = poz
+            cikis = None
+            # ayni mumda ikisi de degerse stop sayilir
+            if (low <= stop) if yon == 1 else (h >= stop):
+                cikis = min(o, stop) if yon == 1 else max(o, stop)
+            elif (h >= hedef) if yon == 1 else (low <= hedef):
+                cikis = hedef
+            if cikis is not None:
+                risk = abs(giris - stop)
+                maliyet = (giris + cikis) * (KOMISYON + KAYMA)
+                islemler.append(((cikis - giris) * yon - maliyet) / risk)
+                poz = None
+        if i < 200:
+            continue
+        hac = sum(x[4] for x in m[i - 19:i + 1]) / 20
+        govde = abs(c - o)
+        if c < o and h - max(o, c) > govde * 2 and v > hac:
+            if not sadece_mor or i - son_ayi <= 20:
+                s = (h, low, i)
+        if c > o and min(o, c) - low > govde * 2 and v > hac:
+            if not sadece_mor or i - son_boga <= 20:
+                l = (h, low, i)
+        if s and c > s[0]:
+            s = None
+        if l and c < l[1]:
+            l = None
+        sgir = s and c < s[1] and i - s[2] <= 3
+        lgir = l and c > l[0] and i - l[2] <= 3
+        if not poz:
+            if sgir and (not trend or c < ema):
+                poz = (-1, c, s[0], c - (s[0] - c) * 2)
+            elif lgir and (not trend or c > ema):
+                poz = (1, c, l[1], c + (c - l[1]) * 2)
+        if sgir:
+            s = None
+        if lgir:
+            l = None
+    return islemler
+
+
+def ozet(ad, r):
+    if not r:
+        print(f"{ad:16} islem yok")
+        return
+    kazanan = sum(1 for x in r if x > 0)
+    top = tepe = dusus = 0
+    for x in r:
+        top += x
+        tepe = max(tepe, top)
+        dusus = max(dusus, tepe - top)
+    yari = len(r) // 2
+    a = sum(r[:yari]) / max(yari, 1)
+    b = sum(r[yari:]) / (len(r) - yari)
+    print(f"{ad:16} islem {len(r):5} | kazanma %{100 * kazanan / len(r):.0f} | "
+          f"ort {top / len(r):+.3f}R | yarilar {a:+.3f}/{b:+.3f}")
+
+
+def main():
+    cesit = {"babam": {}, "babam+trend": {"trend": True}, "sadece mor": {"sadece_mor": True}}
+    sonuc = {ad: [] for ad in cesit}
+    liste = coinler()
+    for n, sym in enumerate(liste, 1):
+        try:
+            m = mumlar(sym)
+        except urllib.error.HTTPError as e:
+            if e.code in (418, 429):
+                print("Binance limit verdi, durduruldu. Bir sure bekle.")
+                break
+            continue
+        except Exception as e:
+            print(sym, "atlandi:", e)
+            continue
+        if len(m) < 300:
+            continue
+        for ad, ayar in cesit.items():
+            # zamana gore iki yariyi karsilastirmak icin ikiye bol
+            sonuc[ad].append(test(m, **ayar))
+        print(f"{n}/{len(liste)} {sym}", flush=True)
+    print(f"\n{GUN} gun, 15m, komisyon+kayma dahil, hedef 2R")
+    for ad, parcalar in sonuc.items():
+        ilk = [x for p in parcalar for x in p[:len(p) // 2]]
+        ikinci = [x for p in parcalar for x in p[len(p) // 2:]]
+        ozet(ad, ilk + ikinci)
+
+
+if __name__ == "__main__":
+    main()
